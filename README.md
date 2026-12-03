@@ -74,6 +74,7 @@ A interface é a mesma, mas a câmera, o preview e a gravação são **nativos**
 - **Vertical inteligente** nativo: com o celular deitado, o detector de rosto do Android (ML Kit, roda no aparelho) move uma janela 9:16 no preview acompanhando você. Ao parar, o app gera o vertical a partir do horizontal com o codificador de hardware (Media3). Você recebe os dois: 1920×1080 + 608×1080 (ou 1280×720 + 400×720 na câmera de 720p). Em pé, sai um vídeo só.
 
 - **Tratamento de voz** (engrenagem → Câmera e áudio → Áudio): **Leve** (padrão), **Forte** ou **Desligado**.
+- **Onde salvar os vídeos** (APK; engrenagem → Câmera e áudio): por padrão, o botão Salvar grava na galeria (`Movies/Teleprompter`). Em **Escolher pasta** você seleciona qualquer pasta pelo seletor do Android (inclusive cartão SD); a permissão fica guardada. Se a pasta for apagada ou o acesso cair, o vídeo vai para a galeria e o app avisa. **Usar a galeria** volta ao padrão. No navegador (PWA) quem decide a pasta do download é o próprio navegador.
   - Aplicado depois de gravar, numa cópia: o vídeo é copiado sem recodificar e só o áudio é refeito. Se houver vertical, ele sai do original com o mesmo tratamento.
   - A cadeia é:
     - passa-altas em 80 Hz, que tira ronco e vento;

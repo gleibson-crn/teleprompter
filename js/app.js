@@ -284,6 +284,22 @@ const ACTIONS = {
   av: () => { syncSettingsForm(); prompter.openAv(); },
   'av-close': () => prompter.closeAv(),
   'mic-test': () => prompter.testMic(),
+  'pick-folder': async () => {
+    try {
+      const r = await NativeCam.pickFolder();
+      if (r?.cancelled) return;
+      setSetting('saveDir', { uri: r.uri, name: r.name });
+      prompter.renderSaveDir();
+      toast(`Os vídeos vão ser salvos em ${r.name}.`);
+    } catch (e) {
+      toast(e?.message || 'Não foi possível escolher a pasta.');
+    }
+  },
+  'folder-default': () => {
+    setSetting('saveDir', null);
+    prompter.renderSaveDir();
+    toast('Os vídeos voltam a ser salvos na galeria (Movies/Teleprompter).');
+  },
   diag: () => prompter.runDiag(),
   'diag-copy': () => prompter.copyDiag(),
   'mic-play-raw': () => prompter.playTest('raw'),

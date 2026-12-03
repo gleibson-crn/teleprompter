@@ -23,6 +23,7 @@ import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Range;
@@ -65,6 +66,8 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -774,11 +777,93 @@ public class TeleprompterCameraPlugin extends Plugin {
         }
     }
 
+    // ---------- Pasta escolhida para salvar (Storage Access Framework) ----------
+    /** Abre o seletor de pastas do Android; a permissão fica guardada (vale depois de reiniciar). */
+    @PluginMethod
+    public void pickFolder(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        startActivityForResult(call, i, "folderPicked");
+    }
+
+    @ActivityCallback
+    private void folderPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        Uri tree = data != null ? data.getData() : null;
+        if (result.getResultCode() != android.app.Activity.RESULT_OK || tree == null) {
+            JSObject r = new JSObject();
+            r.put("cancelled", true);
+            call.resolve(r);
+            return;
+        }
+        ContentResolver cr = getContext().getContentResolver();
+        try {
+            cr.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (SecurityException e) {
+            call.reject("O Android não liberou essa pasta. Escolha outra.");
+            return;
+        }
+        JSObject r = new JSObject();
+        r.put("uri", tree.toString());
+        r.put("name", folderLabel(tree));
+        call.resolve(r);
+    }
+
+    /** "primary:Movies/Vídeos" → "Movies/Vídeos"; outro volume (cartão) → "Cartão SD: pasta". */
+    private static String folderLabel(Uri tree) {
+        String id = DocumentsContract.getTreeDocumentId(tree);
+        int c = id.indexOf(':');
+        if (c < 0) return id;
+        String vol = id.substring(0, c), path = id.substring(c + 1);
+        if (path.isEmpty()) path = "(raiz)";
+        return "primary".equals(vol) ? path : "Cartão SD: " + path;
+    }
+
+    /** Copia o vídeo para a pasta escolhida. Devolve o nome da pasta, ou lança se perdeu o acesso. */
+    private String saveToTree(File f, String name, Uri tree) throws IOException {
+        ContentResolver cr = getContext().getContentResolver();
+        Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri doc;
+        try {
+            doc = DocumentsContract.createDocument(cr, parent, "video/mp4", name);
+        } catch (Exception e) {
+            throw new IOException("sem acesso à pasta");
+        }
+        if (doc == null) throw new IOException("sem acesso à pasta");
+        try (InputStream in = new FileInputStream(f); OutputStream out = cr.openOutputStream(doc)) {
+            if (out == null) throw new IOException("sem saída");
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (IOException e) {
+            try { DocumentsContract.deleteDocument(cr, doc); } catch (Exception ignored) { }
+            throw e;
+        }
+        return folderLabel(tree);
+    }
+
     @PluginMethod
     public void saveToGallery(PluginCall call) {
         File f = ownFile(call);
         if (f == null) { call.reject("Arquivo não encontrado."); return; }
         String name = call.getString("name", f.getName());
+        String folder = call.getString("folder");
+        boolean folderFailed = false;
+        if (folder != null && !folder.isEmpty()) {
+            try {
+                String label = saveToTree(f, name, Uri.parse(folder));
+                JSObject r = new JSObject();
+                r.put("folder", label);
+                r.put("custom", true);
+                call.resolve(r);
+                return;
+            } catch (Exception e) {
+                // Pasta apagada / acesso revogado: cai na galeria e avisa.
+                folderFailed = true;
+            }
+        }
         ContentResolver cr = getContext().getContentResolver();
         ContentValues v = new ContentValues();
         v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
@@ -802,6 +887,7 @@ public class TeleprompterCameraPlugin extends Plugin {
         cr.update(uri, v, null, null);
         JSObject r = new JSObject();
         r.put("folder", "Movies/Teleprompter");
+        if (folderFailed) r.put("folderFailed", true);
         call.resolve(r);
     }
 

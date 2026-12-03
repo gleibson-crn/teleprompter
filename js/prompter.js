@@ -348,6 +348,14 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   }
 
   // ---------- Painel Câmera e áudio ----------
+  /** APK: pasta onde o botão Salvar grava (escolhida pelo seletor do Android) ou a galeria. */
+  function renderSaveDir() {
+    const dir = getSettings().saveDir;
+    $('save-dir').innerHTML = '';
+    $('save-dir').append(dir?.uri ? 'Salvar grava em: ' : 'Salvar grava na galeria: ', Object.assign(document.createElement('strong'), { textContent: dir?.uri ? dir.name : 'Movies/Teleprompter' }));
+    $('btn-folder-default').hidden = !dir?.uri;
+  }
+
   async function renderAv() {
     $('av-locked').hidden = !isRecording();
     for (const el of $('av').querySelectorAll('[data-restart]')) el.disabled = isRecording();
@@ -363,6 +371,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     if (sel.value !== s.micId) sel.value = '';
 
     if (isNative) capture.nativeMic().then((m) => { $('native-mic').textContent = micText(m); });
+    renderSaveDir();
 
     const info = capture.micInfo();
     $('mic-info').textContent = info
@@ -870,9 +879,13 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
       const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
       try {
         const suffix = dualPending() ? (recSel === 'v' ? '-vertical' : '-horizontal') : '';
-        await NativeCam.saveToGallery({ path: curNative().path, name: `teleprompter-${stamp}${suffix}.mp4` });
-        if (dualPending()) toast(`${recSel === 'v' ? 'Vertical' : 'Horizontal'} salvo na galeria (Movies/Teleprompter).`);
-        else { toast('Vídeo salvo na galeria (Movies/Teleprompter).'); closeRecording(); }
+        const dir = getSettings().saveDir;
+        const r = await NativeCam.saveToGallery({ path: curNative().path, name: `teleprompter-${stamp}${suffix}.mp4`, ...(dir?.uri && { folder: dir.uri }) });
+        const where = r?.custom ? `na pasta ${r.folder}` : 'na galeria (Movies/Teleprompter)';
+        const what = dualPending() ? (recSel === 'v' ? 'Vertical' : 'Horizontal') : 'Vídeo';
+        if (r?.folderFailed) toast(`Sem acesso à pasta ${dir.name}: ${what.toLowerCase()} salvo na galeria (Movies/Teleprompter). Escolha a pasta de novo nas configurações.`, { sticky: true });
+        else toast(`${what} salvo ${where}.`);
+        if (!dualPending()) closeRecording();
       } catch (e) {
         toast('Não foi possível salvar: ' + (e?.message || e));
       }
@@ -963,6 +976,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     openAv: () => { $('settings').hidden = true; $('av').hidden = false; renderAv(); },
     closeAv: () => { $('av').hidden = true; stopTestAudio(); },
     testMic,
+    renderSaveDir,
     playTest,
     runDiag,
     copyDiag,

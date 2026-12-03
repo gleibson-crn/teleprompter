@@ -203,6 +203,8 @@ button, input, textarea { font: inherit; color: inherit; }
   flex: 0 1 auto !important; min-height: 120px; max-height: 60dvh; object-fit: contain;
 }
 #rec-details { margin: 0 0 8px; font-size: 12.5px; line-height: 1.35; }
+.folder-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-bottom: 8px; }
+.folder-actions .btn { justify-content: center; padding: 0 10px; font-size: 14px; min-width: 0; white-space: nowrap; }
 .rec-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
 .rec-actions .btn { justify-content: center; padding: 0; min-width: 0; }
 .rec-actions .btn-ico .ico { width: 24px; height: 24px; }
