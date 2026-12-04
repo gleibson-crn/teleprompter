@@ -29,6 +29,7 @@ import android.provider.Settings;
 import android.util.Range;
 import android.util.Size;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -108,6 +109,33 @@ public class TeleprompterCameraPlugin extends Plugin {
 
     private static final String REC_PREFIX = "teleprompter-";
 
+    // ---------- Disparador Bluetooth (bastão de selfie) ----------
+    private static TeleprompterCameraPlugin instance;
+    /** Liga junto com o keepAwake: só enquanto o teleprompter está aberto (fora dele o volume funciona normal). */
+    private static volatile boolean remoteKeys = false;
+
+    static boolean handleRemoteKey(KeyEvent e) {
+        if (!remoteKeys || instance == null) return false;
+        String key;
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_VOLUME_UP: key = "volumeUp"; break;
+            case KeyEvent.KEYCODE_VOLUME_DOWN: key = "volumeDown"; break;
+            case KeyEvent.KEYCODE_CAMERA: key = "camera"; break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case KeyEvent.KEYCODE_HEADSETHOOK: key = "playPause"; break;
+            default: return false;
+        }
+        // Consome descida e subida (senão o sistema muda o volume); dispara só na 1ª descida.
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            JSObject ev = new JSObject();
+            ev.put("key", key);
+            instance.notifyListeners("remoteKey", ev);
+        }
+        return true;
+    }
+
     private PreviewView previewView;
     private ProcessCameraProvider provider;
     private Camera camera;
@@ -140,6 +168,7 @@ public class TeleprompterCameraPlugin extends Plugin {
 
     @Override
     public void load() {
+        instance = this;
         getActivity().runOnUiThread(() -> {
             WebView wv = getBridge().getWebView();
             ViewGroup parent = (ViewGroup) wv.getParent();
@@ -942,6 +971,8 @@ public class TeleprompterCameraPlugin extends Plugin {
     @PluginMethod
     public void keepAwake(PluginCall call) {
         final boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        instance = this;
+        remoteKeys = on;
         getActivity().runOnUiThread(() -> {
             if (on) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

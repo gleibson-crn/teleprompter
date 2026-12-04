@@ -50,6 +50,7 @@ Teleprompter para celular em forma de **PWA**: você instala pelo navegador, sem
   - **teste de microfone** de 5 s com comparação entre som cru e tratado.
   - **diagnóstico de gravação** (8 s, nada é salvo): mostra o codificador de vídeo (hardware × software), quadros reais da câmera e do arquivo, maior buraco entre quadros e travadas da tela; botão Copiar para enviar o relatório.
 - A tela não apaga durante a leitura (Wake Lock).
+- **Bastão de selfie / disparador Bluetooth** (APK): o botão do controle funciona como o play. Na leitura, inicia e pausa a rolagem; na câmera, grava, pausa e continua. Esses controles mandam Volume +/− (ou Câmera, Play/Pause); com o teleprompter aberto o app usa a tecla em vez de mudar o volume, e fora dele o volume volta ao normal. Se o controle mandar duas teclas por clique, o app conta uma só. No navegador (PWA) o Android não entrega as teclas de volume à página.
 - Teclado ou pedal Bluetooth:
   - espaço inicia ou pausa a rolagem (no modo câmera: inicia a gravação, pausa e continua);
   - ↑ e ↓ mudam a velocidade;

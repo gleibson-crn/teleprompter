@@ -261,12 +261,23 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     setPos(pos + e.deltaY * (getSettings().mirrorV ? -1 : 1));
   }, { passive: false });
 
+  // Disparo remoto (pedal, teclado, bastão de selfie): na leitura = play/pausa; na câmera = gravar/pausar.
+  // Alguns disparadores mandam duas teclas por clique (ex.: Volume + e Enter) quase juntas: 250 ms juntam as duas.
+  let lastTrigger = 0;
+  function remoteTrigger() {
+    if (!active || !$('rec-result').hidden || Date.now() - lastTrigger < 250) return;
+    lastTrigger = Date.now();
+    toggle();
+  }
+  // APK: bastão de selfie Bluetooth chega como Volume +/−, Câmera ou Play/Pause (capturados no nativo).
+  if (isNative) NativeCam.addListener('remoteKey', () => remoteTrigger());
+
   // Teclado / pedal Bluetooth
   document.addEventListener('keydown', (e) => {
     if (!active || e.target.closest?.('input, textarea, select')) return;
     const page = stage.clientHeight * 0.4;
     switch (e.key) {
-      case ' ': case 'Enter': toggle(); break;
+      case ' ': case 'Enter': case 'MediaPlayPause': case 'AudioVolumeUp': case 'AudioVolumeDown': remoteTrigger(); break;
       case 'ArrowUp': changeSpeed(1); break;
       case 'ArrowDown': changeSpeed(-1); break;
       case 'PageDown': case 'ArrowRight': setPos(pos + page); break;
