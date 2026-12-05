@@ -82,7 +82,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import com.getcapacitor.JSArray;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -179,11 +181,7 @@ public class TeleprompterCameraPlugin extends Plugin {
             parent.addView(previewView, 0, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         });
-        // Gravações de sessões anteriores que não foram salvas: apaga.
-        File dir = recDir();
-        File[] old = dir.listFiles((d, name) -> name.startsWith(REC_PREFIX) && name.endsWith(".mp4"));
-        if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
-            f.delete();
+        // Gravações antigas: quem limpa é cleanupRecordings (a página diz qual gravação ainda espera ação).
         //noinspection ResultOfMethodCallIgnored
         updateFile().delete(); // APK de uma atualização já instalada (ou abandonada)
     }
@@ -497,6 +495,7 @@ public class TeleprompterCameraPlugin extends Plugin {
                 lastPath = path;
                 lastW = w;
                 lastH = h;
+                writePath(f, path, w, h); // o vertical ainda pode ser gerado se o app fechar antes
             }
             getActivity().runOnUiThread(() -> {
                 if (stopCall != null) {
@@ -579,6 +578,7 @@ public class TeleprompterCameraPlugin extends Plugin {
     @PluginMethod
     public void makeVertical(PluginCall call) {
         File f = ownFile(call);
+        if (f != null && !f.equals(lastRecFile)) readPath(f); // app reaberto: caminho guardado ao lado do vídeo
         if (f == null || !f.equals(lastRecFile) || lastPath == null) {
             call.reject("Sem caminho do recorte para esta gravação.");
             return;
@@ -782,6 +782,75 @@ public class TeleprompterCameraPlugin extends Plugin {
     }
 
     // ---------------------------------------------------------------- arquivos
+
+    // ---------- Gravação aguardando ação (sobrevive ao app fechar) ----------
+    private static File pathFile(File video) {
+        return new File(video.getParentFile(), video.getName().replaceFirst("\\.mp4$", "") + ".path");
+    }
+
+    private static void writePath(File video, List<Reframer.Point> path, int w, int h) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(w).append(' ').append(h).append('\n');
+        for (Reframer.Point p : path) sb.append(p.t).append(' ').append(p.c).append('\n');
+        try (OutputStream out = new FileOutputStream(pathFile(video))) {
+            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) { }
+    }
+
+    private void readPath(File video) {
+        File pf = pathFile(video);
+        if (!pf.exists()) return;
+        try (InputStream in = new FileInputStream(pf)) {
+            String[] lines = new String(readAll(in), StandardCharsets.UTF_8).split("\n");
+            String[] wh = lines[0].trim().split(" ");
+            List<Reframer.Point> path = new ArrayList<>();
+            for (int i = 1; i < lines.length; i++) {
+                String[] p = lines[i].trim().split(" ");
+                if (p.length == 2) path.add(new Reframer.Point(Double.parseDouble(p[0]), Double.parseDouble(p[1])));
+            }
+            if (path.size() < 2) return;
+            lastRecFile = video;
+            lastPath = path;
+            lastW = Integer.parseInt(wh[0]);
+            lastH = Integer.parseInt(wh[1]);
+        } catch (Exception ignored) { }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[1 << 14];
+        int n;
+        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        return b.toByteArray();
+    }
+
+    /**
+     * Apaga gravações antigas, menos a que a página ainda mostra (keep = caminho do original; as
+     * derivadas -voz/-vertical/.path têm o mesmo começo de nome). Devolve quais de keep ainda existem.
+     */
+    @PluginMethod
+    public void cleanupRecordings(PluginCall call) {
+        List<String> bases = new ArrayList<>();
+        JSArray keep = call.getArray("keep", new JSArray());
+        JSArray kept = new JSArray();
+        for (int i = 0; i < keep.length(); i++) {
+            String p = keep.optString(i, "");
+            File k = new File(p);
+            if (!k.getName().startsWith(REC_PREFIX)) continue;
+            bases.add(k.getName().replaceFirst("\\.mp4$", ""));
+            if (k.exists() && k.getParentFile() != null && k.getParentFile().equals(recDir())) kept.put(p);
+        }
+        File[] all = recDir().listFiles((d, name) -> name.startsWith(REC_PREFIX));
+        if (all != null) for (File f : all) {
+            boolean mine = false;
+            for (String b : bases) if (f.getName().startsWith(b)) { mine = true; break; }
+            //noinspection ResultOfMethodCallIgnored
+            if (!mine) f.delete();
+        }
+        JSObject r = new JSObject();
+        r.put("kept", kept);
+        call.resolve(r);
+    }
 
     private File recDir() {
         File d = getContext().getExternalFilesDir(Environment.DIRECTORY_MOVIES);

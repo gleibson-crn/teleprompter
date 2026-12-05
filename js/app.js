@@ -410,3 +410,15 @@ if (!isNative && 'serviceWorker' in navigator) {
 
 if (!history.state) history.replaceState({ d: 0 }, '', location.hash || '#/');
 render();
+
+// APK: gravação que ficou sem ação (app fechado com o vídeo na tela) — reabre direto nela.
+// Sem pendência, limpa gravações antigas que sobraram (ex.: compartilhadas em outra sessão).
+if (isNative) {
+  if (prompter.hasPending()) {
+    const id = prompter.pendingScriptId();
+    const script = (id && store.getScript(id)) || store.listScripts()[0];
+    if (script && !/^#\/(play|cam)\//.test(location.hash || '')) go(`#/play/${script.id}`);
+  } else {
+    NativeCam.cleanupRecordings({ keep: [] }).catch(() => {});
+  }
+}

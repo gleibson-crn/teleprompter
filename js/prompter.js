@@ -50,6 +50,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   let nativeRec = false;
   // { h: arquivo horizontal, v: vertical (quando gerado) } — cada um { path, width, height, fpsReal, encoder… }
   let recNative = null;
+  let curScriptId = null; // roteiro aberto (a gravação pendente volta nele)
   let recNativeShared = false;
   let recVoice = 't'; // APK: 't' voz tratada | 'o' original (horizontal)
   let wakeLock = null;
@@ -639,24 +640,71 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     if (!r?.ok) { toast('A gravação falhou.'); return; }
     // Voz: com tratamento ligado e áudio no arquivo, gera a cópia tratada (e o vertical já tratado).
     const voice = r.audioRate ? (getSettings().voice || 'leve') : 'off';
-    recNative = { h: r, voice };
+    showNativeResult({ h: r, voice, scriptId: curScriptId });
+  }
+
+  function showNativeResult(mine) {
+    recNative = mine;
     recNativeShared = false;
-    recVoice = voice !== 'off' ? 't' : 'o';
+    recVoice = mine.voice !== 'off' ? 't' : 'o';
     voiceTabs(recVoice);
-    recInfo = { points: r.pathPoints ?? 0, vertical: !!r.vertical };
-    $('rec-formats').hidden = !r.vertical;
-    $('rec-voice').hidden = voice === 'off';
+    recInfo = { points: mine.h.pathPoints ?? 0, vertical: !!mine.h.vertical };
+    $('rec-formats').hidden = !mine.h.vertical;
+    $('rec-voice').hidden = mine.voice === 'off';
+    $('rec-voice-t').disabled = !mine.t;
+    $('rec-voice-label').textContent = 'Voz tratada';
+    $('rec-tab-v').disabled = !mine.v;
+    $('rec-v-label').textContent = 'Vertical';
     showFormat('h');
     $('rec-details').hidden = false;
     $('btn-rec-share').hidden = false;
     $('rec-result').hidden = false;
-    postNative(recNative);
+    savePending();
+    postNative(mine);
+  }
+
+  // ---------- Gravação aguardando ação: sobrevive a sair da tela e a fechar o app ----------
+  const PENDING_KEY = 'tp.pendingRec';
+  function savePending() {
+    if (!recNative || recNative.acted) return;
+    const { h, t, v, voice, scriptId } = recNative;
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify({ h, t, v, voice, scriptId })); } catch { /* cheio */ }
+  }
+  const clearPending = () => localStorage.removeItem(PENDING_KEY);
+  function readPending() {
+    try { return JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); } catch { return null; }
+  }
+
+  /** Reabre a última gravação que ficou sem ação (salvar/compartilhar/descartar). */
+  async function restorePending() {
+    const p = readPending();
+    if (!p?.h?.path) return false;
+    const { kept = [] } = await NativeCam.cleanupRecordings({ keep: [p.h.path] }).catch(() => ({}));
+    if (!kept.includes(p.h.path)) { clearPending(); return false; }
+    if (!active || recNative) return false;
+    showNativeResult(p);
+    toast('Esta gravação ainda não foi salva.');
+    return true;
+  }
+
+  /** Esconde a tela do vídeo SEM apagar: a gravação continua esperando (volta na próxima abertura). */
+  function hideRecording() {
+    renderAbort?.abort();
+    renderAbort = null;
+    const preview = $('rec-preview');
+    preview.pause();
+    preview.removeAttribute('src');
+    preview.load();
+    recNative = null;
+    $('rec-details').hidden = true;
+    $('rec-voice').hidden = true;
+    $('rec-result').hidden = true;
   }
 
   /** Depois da gravação, um de cada vez (dois Transformers juntos pesam no aparelho): voz → vertical. */
   async function postNative(mine) {
-    if (mine.voice !== 'off') await treatNative(mine);
-    if (recNative === mine && mine.h.vertical) await makeVerticalNative(mine);
+    if (mine.voice !== 'off' && !mine.t) await treatNative(mine);
+    if (recNative === mine && mine.h.vertical && !mine.v) await makeVerticalNative(mine);
     if (recNative === mine && cameraMode && capture.needsRestart()) restartCamera();
   }
 
@@ -671,6 +719,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
       const t = await capture.treatAudio(mine.h.path, mine.voice, (f) => { if (recNative === mine) label.textContent = `Tratando ${Math.floor(f * 100)}%`; });
       if (recNative !== mine) { NativeCam.deleteFile({ path: t.path }).catch(() => {}); return; }
       mine.t = t;
+      savePending();
       label.textContent = 'Voz tratada';
       tab.disabled = false;
       if (recSel === 'h' && recVoice === 't') showFormat('h', { keepTime: true });
@@ -699,6 +748,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
       if (recNative !== mine) { NativeCam.deleteFile({ path: v.path }).catch(() => {}); return; }
       v.voice = voice;
       mine.v = v;
+      savePending();
       label.textContent = 'Vertical';
       tab.disabled = false;
       toast('Vídeo vertical pronto.');
@@ -872,6 +922,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
         for (const r of [recNative.h, recNative.t, recNative.v]) if (r) NativeCam.deleteFile({ path: r.path }).catch(() => {});
       }
       recNative = null;
+      clearPending(); // descartou ou terminou de salvar: nada mais esperando
       $('rec-details').hidden = true;
       $('rec-voice').hidden = true;
     } else if (preview.src) URL.revokeObjectURL(preview.src);
@@ -919,6 +970,8 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   async function shareRecording() {
     if (recNative) {
       recNativeShared = true;
+      // Compartilhou (formato único): já houve ação — não reabre a tela se o app fechar.
+      if (!dualPending()) { recNative.acted = true; clearPending(); }
       NativeCam.shareFile({ path: curNative().path }).catch((e) => toast('Não foi possível compartilhar: ' + (e?.message || e)));
       return;
     }
@@ -931,6 +984,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   // ---------- Ciclo de vida ----------
   async function open(script, { camera = false } = {}) {
     active = true;
+    curScriptId = script.id || null;
     cameraMode = camera;
     view.classList.toggle('camera', camera);
     btnRec.hidden = !camera;
@@ -941,6 +995,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     maxPos = 0;
     sheets.forEach((id) => { $(id).hidden = true; });
     closeRecording();
+    if (isNative) restorePending(); // gravação que ficou sem ação volta na tela
     lockScreen();
     applySettings();
     renderState();
@@ -970,7 +1025,8 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     cancelCountdown();
     stopTestAudio();
     stopCamera();
-    closeRecording();
+    // Saiu com o vídeo na tela: não apaga — fica esperando (volta ao abrir de novo).
+    if (recNative) hideRecording(); else closeRecording();
     wakeLock?.release().catch(() => {});
     wakeLock = null;
     if (isNative) NativeCam.keepAwake({ on: false }).catch(() => {});
@@ -984,6 +1040,8 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     toggleRecording, toggleRecPause, saveRecording, shareRecording, discardRecording: closeRecording, showFormat, showVoice,
     isRecording,
     isCamera: () => cameraMode,
+    pendingScriptId: () => (isNative ? readPending()?.scriptId ?? null : null),
+    hasPending: () => isNative && !!readPending()?.h?.path,
     openAv: () => { $('settings').hidden = true; $('av').hidden = false; renderAv(); },
     closeAv: () => { $('av').hidden = true; stopTestAudio(); },
     testMic,
