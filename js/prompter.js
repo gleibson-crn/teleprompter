@@ -18,6 +18,8 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   const btnToggle = $('btn-toggle');
   const btnRec = $('btn-rec');
   const btnRecPause = $('btn-rec-pause');
+  const btnRecCam = $('btn-rec-cam');
+  let switching = false; // troca de câmera em andamento
   const progressBar = $('progress-bar');
   const countdownEl = $('countdown');
   const video = $('cam-video');
@@ -549,6 +551,8 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     btnRecPause.setAttribute('aria-label', recPaused ? 'Continuar gravação' : 'Pausar gravação');
     btnRecPause.classList.toggle('rec', recPaused);
     $('rec-badge').classList.toggle('paused', recPaused);
+    // Trocar frontal/traseira: só no app e com a gravação pausada (a troca não entra no vídeo).
+    btnRecCam.hidden = !(recPaused && capture.switchCamera);
     renderRecTime();
   }
 
@@ -560,8 +564,29 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     btnRec.innerHTML = icon('video');
     btnRec.setAttribute('aria-label', 'Gravar');
     btnRecPause.hidden = true;
+    btnRecCam.hidden = true;
     btnToggle.hidden = cameraMode; // modo câmera: só gravar / pausar / parar
     recPaused = false;
+  }
+
+  /** Gravação pausada: troca frontal ⇄ traseira e continua no MESMO arquivo. */
+  async function switchCam() {
+    if (!recPaused || switching || !capture.switchCamera) return;
+    switching = true;
+    btnRecCam.disabled = true;
+    btnRecPause.disabled = true;
+    try {
+      const f = await capture.switchCamera();
+      updateCameraClasses();
+      layout();
+      toast(f === 'environment' ? 'Câmera traseira. Continue quando quiser.' : 'Câmera frontal. Continue quando quiser.');
+    } catch (e) {
+      toast(e?.message || 'Não foi possível trocar de câmera.');
+    } finally {
+      switching = false;
+      btnRecCam.disabled = false;
+      btnRecPause.disabled = false;
+    }
   }
 
   /** Pausa/continua a GRAVAÇÃO (o vídeo segue no mesmo arquivo). */
@@ -591,7 +616,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
 
   /** Continua depois de uma contagem curta (dá tempo de se posicionar). */
   function resumeRec() {
-    if (!recPaused || countdownTimer) return;
+    if (!recPaused || countdownTimer || switching) return;
     const go = async () => {
       try {
         if (isNative) await capture.recResume();
@@ -1037,7 +1062,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   return {
     open, close, applySettings, toggle, changeSpeed,
     restart: () => { pause(); cancelCountdown(); setPos(0); },
-    toggleRecording, toggleRecPause, saveRecording, shareRecording, discardRecording: closeRecording, showFormat, showVoice,
+    toggleRecording, toggleRecPause, switchCam, saveRecording, shareRecording, discardRecording: closeRecording, showFormat, showVoice,
     isRecording,
     isCamera: () => cameraMode,
     pendingScriptId: () => (isNative ? readPending()?.scriptId ?? null : null),

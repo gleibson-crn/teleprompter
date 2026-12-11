@@ -48,6 +48,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.annotation.OptIn;
 import androidx.camera.video.AudioSpec;
 import androidx.camera.video.ExperimentalAudioApi;
+import androidx.camera.video.ExperimentalPersistentRecording;
 import androidx.camera.video.FallbackStrategy;
 import androidx.camera.video.FileOutputOptions;
 import androidx.camera.video.PendingRecording;
@@ -153,6 +154,7 @@ public class TeleprompterCameraPlugin extends Plugin {
     private ImageAnalysis analysis;
     private ExecutorService analysisExec;
     private Reframer reframer;
+    private String curFacing = "user";
     private final VerticalExporter exporter = new VerticalExporter();
     private File exportOut;
     private File lastRecFile;
@@ -220,9 +222,8 @@ public class TeleprompterCameraPlugin extends Plugin {
 
     /** Liga Preview + VideoCapture. 60 fps só se o aparelho suportar; senão cai para 30. */
     private void bind(String facing, int quality, int fps) {
-        CameraSelector selector = "environment".equals(facing)
-            ? CameraSelector.DEFAULT_BACK_CAMERA
-            : CameraSelector.DEFAULT_FRONT_CAMERA;
+        CameraSelector selector = selectorFor(facing);
+        curFacing = facing;
         int target = fps;
         if (target > 30) {
             bindWith(selector, quality, 30);
@@ -236,6 +237,54 @@ public class TeleprompterCameraPlugin extends Plugin {
             bindWith(selector, quality, target);
         }
         activeFps = target;
+    }
+
+    private static CameraSelector selectorFor(String facing) {
+        return "environment".equals(facing) ? CameraSelector.DEFAULT_BACK_CAMERA : CameraSelector.DEFAULT_FRONT_CAMERA;
+    }
+
+    /**
+     * Troca frontal ⇄ traseira SEM encerrar a gravação: a gravação é persistente
+     * (asPersistentRecording) e o MESMO VideoCapture é religado na outra câmera. O app só
+     * oferece com a gravação pausada (a troca leva ~1 s; pausado, esse intervalo não entra no vídeo).
+     * Resolução e fps continuam os do início da gravação.
+     */
+    @PluginMethod
+    public void switchCamera(PluginCall call) {
+        final String facing = call.getString("facing", "user");
+        getActivity().runOnUiThread(() -> {
+            if (provider == null || videoCapture == null || preview == null) { call.reject("Câmera fechada."); return; }
+            LifecycleOwner owner = (LifecycleOwner) getActivity();
+            String old = curFacing;
+            try {
+                bindUseCases(owner, selectorFor(facing));
+                curFacing = facing;
+                if (reframer != null) reframer.setEnabled(isLandscape());
+                JSObject info = cameraInfo();
+                info.put("follow", analysis != null);
+                info.put("facing", facing);
+                call.resolve(info);
+            } catch (Exception e) {
+                // Não deu (ex.: o aparelho não abre a outra câmera nesse modo): volta para a anterior.
+                try { bindUseCases(owner, selectorFor(old)); } catch (Exception ignored) { }
+                call.reject("Não foi possível trocar de câmera: " + e.getMessage(), "CAMERA", e);
+            }
+        });
+    }
+
+    /** Religa os casos de uso JÁ criados (a gravação persistente segue no mesmo VideoCapture). */
+    private void bindUseCases(LifecycleOwner owner, CameraSelector selector) {
+        provider.unbindAll();
+        if (analysis != null) {
+            try {
+                camera = provider.bindToLifecycle(owner, selector, preview, videoCapture, analysis);
+                return;
+            } catch (IllegalArgumentException e) {
+                provider.unbindAll();
+                analysis = null; // essa câmera não aguenta os 3 fluxos: segue gravando sem seguir o rosto
+            }
+        }
+        camera = provider.bindToLifecycle(owner, selector, preview, videoCapture);
     }
 
     @SuppressLint("RestrictedApi") // Recorder.Builder.setAudioSource: única forma de tirar o CameraX do CAMCORDER
@@ -401,6 +450,7 @@ public class TeleprompterCameraPlugin extends Plugin {
     // ---------------------------------------------------------------- gravação
 
     @SuppressLint("MissingPermission") // RECORD_AUDIO verificada logo abaixo
+    @OptIn(markerClass = ExperimentalPersistentRecording.class)
     @PluginMethod
     public void startRecording(PluginCall call) {
         getActivity().runOnUiThread(() -> {
@@ -413,6 +463,8 @@ public class TeleprompterCameraPlugin extends Plugin {
             boolean audio = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
             if (audio) pending = pending.withAudioEnabled();
+            // Persistente: sobrevive a religar o VideoCapture (troca de câmera no meio da gravação).
+            pending = pending.asPersistentRecording();
             if (reframer != null) {
                 reframer.setEnabled(isLandscape());
                 if (analysis != null) analysis.setTargetRotation(displayRotation());
@@ -777,6 +829,8 @@ public class TeleprompterCameraPlugin extends Plugin {
         voiceExporter.cancel();
         if (reframer != null) reframer.close();
         if (analysisExec != null) analysisExec.shutdown();
+        // Gravação persistente não para sozinha no unbind: fecha o arquivo explicitamente.
+        if (recording != null) recording.stop();
         if (provider != null) provider.unbindAll();
         super.handleOnDestroy();
     }

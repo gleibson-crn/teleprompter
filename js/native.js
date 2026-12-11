@@ -149,6 +149,18 @@ export function createNativeCapture({ video, getSettings, setSetting, toast, ask
     recStop: () => NativeCam.stopRecording(),
     recPause: () => NativeCam.pauseRecording(),
     recResume: () => NativeCam.resumeRecording(),
+    /** Troca frontal ⇄ traseira sem encerrar a gravação (o app só oferece com ela pausada). */
+    async switchCamera() {
+      const next = getSettings().facing === 'environment' ? 'user' : 'environment';
+      const r = await NativeCam.switchCamera({ facing: next });
+      info = { ...info, ...r };
+      zoom = r.zoom || 1;
+      rf.follow = !!r.follow && getSettings().follow !== false;
+      // A câmera aberta já é a nova: não é motivo para reabrir quando a gravação acabar.
+      key = keyOf({ ...getSettings(), facing: next });
+      setSetting('facing', next);
+      return next;
+    },
     /** Vertical 9:16 a partir do ORIGINAL; voice = tratamento de voz aplicado também nele. */
     makeVertical: (path, onProgress, voice = 'off') => {
       const sub = Promise.resolve(NativeCam.addListener('verticalProgress', ({ p }) => onProgress(p / 100)));

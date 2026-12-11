@@ -14,7 +14,8 @@ Teleprompter para celular em forma de **PWA**: você instala pelo navegador, sem
   - durante a gravação aparece o botão de pausar, ao lado do de parar;
   - pausado, o vídeo e o texto param e você arrasta o texto para voltar;
   - continuar tem uma contagem curta e segue no mesmo arquivo;
-  - o tempo parado não entra no vídeo nem no cronômetro.
+  - o tempo parado não entra no vídeo nem no cronômetro;
+  - no APK, pausado aparece o botão de **trocar de câmera** (frontal ⇄ traseira). A gravação continua no mesmo arquivo, sem precisar encerrar. Gravando, o botão some: a troca só acontece com o vídeo parado, para não sair um tranco no meio da fala. No navegador (PWA) não há troca durante a gravação.
 - Na leitura, o play amarelo ou um toque inicia/pausa a rolagem. Arrastar posiciona o texto.
 - **Configurações** (engrenagem), salvas no aparelho. Aba **Texto**:
   - tamanho da fonte;

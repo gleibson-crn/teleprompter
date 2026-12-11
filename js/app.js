@@ -11,7 +11,7 @@ const ACTION_ICONS = {
   import: 'upload', export: 'download', new: 'plus', back: 'arrow-left', paste: 'clipboard-paste',
   delete: 'trash-2', close: 'x', restart: 'rotate-ccw', slower: 'minus', faster: 'plus',
   toggle: 'play', settings: 'settings', 'settings-close': 'x', record: 'video',
-  av: 'sliders-horizontal', 'av-close': 'x',
+  av: 'sliders-horizontal', 'av-close': 'x', 'rec-switch-cam': 'switch-camera',
 };
 for (const btn of document.querySelectorAll('[data-action]')) {
   const name = ACTION_ICONS[btn.dataset.action];
@@ -279,6 +279,7 @@ const ACTIONS = {
   faster: () => prompter.changeSpeed(1),
   record: () => prompter.toggleRecording(),
   'rec-pause': () => prompter.toggleRecPause(),
+  'rec-switch-cam': () => prompter.switchCam(),
   settings: () => { prompter.closeAv(); syncSettingsForm(); $('settings').hidden = false; },
   'settings-close': () => { $('settings').hidden = true; },
   av: () => { syncSettingsForm(); prompter.openAv(); },
