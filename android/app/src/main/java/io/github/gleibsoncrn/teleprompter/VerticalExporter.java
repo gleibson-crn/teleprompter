@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 
 import androidx.annotation.OptIn;
+import androidx.media3.common.C;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
@@ -68,6 +69,9 @@ final class VerticalExporter {
 
         Transformer.Builder tb = new Transformer.Builder(ctx);
         if (path != null) tb.setVideoMimeType(MimeTypes.VIDEO_H264);
+        // Sem o "travou?" de 10 s do muxer: em vídeo longo, com a câmera ainda ligada, o aparelho
+        // pode passar mais que isso sem gravar amostra e a exportação era abortada. Cancelar segue valendo.
+        tb.setMaxDelayBetweenMuxerSamplesMs(C.TIME_UNSET);
         transformer = tb
             .addListener(new Transformer.Listener() {
                 @Override
@@ -81,7 +85,9 @@ final class VerticalExporter {
                     finish();
                     //noinspection ResultOfMethodCallIgnored
                     out.delete();
-                    cb.onError(e.getMessage() != null ? e.getMessage() : "falha no codificador");
+                    // Código do Media3 junto (ex.: ERROR_CODE_MUXING_TIMEOUT): é o que diz a causa.
+                    String msg = e.getMessage() != null ? e.getMessage() : "falha no codificador";
+                    cb.onError(msg + " [" + e.getErrorCodeName() + "]");
                 }
             })
             .build();

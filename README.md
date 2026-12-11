@@ -85,6 +85,7 @@ A interface é a mesma, mas a câmera, o preview e a gravação são **nativos**
     - compressor e limitador em −1 dBFS.
   - O tamanho é exatamente o do original, então a voz não fica fora de sincronia com o vídeo.
   - Na tela do vídeo você alterna **Voz tratada × Original** no mesmo ponto e salva o que preferir.
+  - Se o tratamento falhar, o original continua e o botão vira **Tratar de novo**. O vertical faz igual, com **Gerar de novo**. O aviso e os detalhes do vídeo mostram o motivo da falha, que serve de diagnóstico.
 - **Microfone externo** (lapela com receptor USB‑C, fone com fio):
   - **Microfone → Lapela / externo quando conectado** (padrão) ou **Do celular**.
   - A câmera do Android pede o áudio como filmadora, e o sistema manda esse pedido para o microfone **do celular** mesmo com um USB ligado.

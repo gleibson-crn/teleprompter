@@ -748,12 +748,17 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
       label.textContent = 'Voz tratada';
       tab.disabled = false;
       if (recSel === 'h' && recVoice === 't') showFormat('h', { keepTime: true });
-    } catch {
+      return true;
+    } catch (e) {
       if (recNative === mine) {
-        label.textContent = 'Voz tratada (falhou)';
+        // O original continua; tocar no botão tenta de novo (antes ficava travado em "falhou").
+        mine.tFail = errText(e, 'Não foi possível tratar a voz.');
+        label.textContent = 'Tratar de novo';
+        tab.disabled = false;
         showVoice('o');
-        toast('Não foi possível tratar a voz; ficou o som original.');
+        toast(mine.tFail + ' Ficou o som original. Toque em "Tratar de novo".');
       }
+      return false;
     } finally {
       if (recNative === mine) renderAbort = null;
     }
@@ -777,10 +782,35 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
       label.textContent = 'Vertical';
       tab.disabled = false;
       toast('Vídeo vertical pronto.');
-    } catch {
-      if (recNative === mine) { label.textContent = 'Vertical (falhou)'; toast('Não foi possível gerar o vertical.'); }
+    } catch (e) {
+      if (recNative === mine) {
+        mine.vFail = errText(e, 'Não foi possível gerar o vertical.');
+        label.textContent = 'Gerar de novo';
+        tab.disabled = false;
+        $('rec-details').textContent = nativeDetails(curNative());
+        toast(mine.vFail + ' Toque em "Gerar de novo".');
+      }
     } finally {
       if (recNative === mine) renderAbort = null;
+    }
+  }
+
+  const errText = (e, fallback) => {
+    const m = String(e?.message || '').trim();
+    return m ? (/[.!?\]]$/.test(m) ? m : m + '.') : fallback;
+  };
+
+  /** Tocar em "Tratar de novo" / "Gerar de novo": um por vez, como no pós-gravação. */
+  async function retryNative(kind) {
+    const mine = recNative;
+    if (!mine) return;
+    if (renderAbort) { toast('Aguarde terminar o que está sendo gerado.'); return; }
+    if (kind === 't') {
+      delete mine.tFail;
+      if (await treatNative(mine) && recNative === mine) showVoice('t');
+    } else {
+      delete mine.vFail;
+      await makeVerticalNative(mine);
     }
   }
 
@@ -808,7 +838,9 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     const mic = m?.type ? ` · mic ${MIC_KIND[m.type] || m.type}${m.rate ? ` ${Math.round(m.rate / 100) / 10} kHz` : ''}` : '';
     const isT = r === recNative?.t || (r === recNative?.v && r.voice && r.voice !== 'off');
     const voz = r.audioRate ? ` · voz ${isT ? `tratada (${recNative.voice})` : 'original'}` : ' · sem áudio';
-    return `${r.width || '?'}×${r.height || '?'} · ${r.fpsReal ?? '?'} fps${enc}${mic}${voz}`;
+    // Motivo da última falha fica à vista (print = diagnóstico).
+    const fail = [recNative?.tFail && `voz: ${recNative.tFail}`, recNative?.vFail && `vertical: ${recNative.vFail}`].filter(Boolean);
+    return `${r.width || '?'}×${r.height || '?'} · ${r.fpsReal ?? '?'} fps${enc}${mic}${voz}${fail.length ? ` · falhou — ${fail.join(' ')}` : ''}`;
   }
 
   function voiceTabs(k) {
@@ -818,6 +850,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
 
   /** Voz tratada × original (horizontal). Mantém o ponto do vídeo para comparar. */
   function showVoice(k) {
+    if (k === 't' && recNative?.tFail && !recNative.t) { retryNative('t'); return; }
     if (!recNative || (k === 't' && !recNative.t)) return;
     recVoice = k;
     voiceTabs(k);
@@ -896,6 +929,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
 
   function showFormat(f, { keepTime = false } = {}) {
     if (recNative) {
+      if (f === 'v' && recNative.vFail && !recNative.v) { retryNative('v'); return; }
       if (!recNative[f]) return;
       recSel = f;
       const cur = curNative();
