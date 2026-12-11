@@ -257,6 +257,17 @@ html:not([data-native]) [data-native-only] { display: none !important; }
 .dialog p { margin: 0 0 22px; color: var(--muted); font-size: 15px; }
 .dialog p:empty { display: none; }
 .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Ícone neutro quando não é ação destrutiva (ex.: salvar). */
+.dialog.safe .dialog-ico { background: rgb(255 255 255 / .08); color: var(--accent); }
+/* Campo de texto do diálogo (nome do arquivo): a extensão fica fixa ao lado, o app completa. */
+.ask-field {
+  display: flex; align-items: center; gap: 6px; margin: 4px 0 20px; padding: 0 12px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+}
+.ask-field:focus-within { border-color: var(--accent); }
+.ask-field input { flex: 1; min-width: 0; padding: 12px 0; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 16px; }
+#ask-suffix { color: var(--muted); font-size: 15px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .dialog-actions .btn { justify-content: center; width: 100%; }
 @keyframes dialog-in { from { opacity: 0; transform: scale(.94); } }
 @media (prefers-reduced-motion: reduce) { .dialog[open] { animation: none; } }

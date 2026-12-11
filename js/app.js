@@ -35,16 +35,31 @@ function toast(msg, { onClick, sticky = false } = {}) {
 // Esc, "voltar" do Android e toque fora do cartão = Cancelar.
 const askDialog = $('ask');
 askDialog.addEventListener('click', (e) => { if (e.target === askDialog) askDialog.close(); });
-function ask({ title, message = '', ok, icon: ico = 'trash-2', danger = true }) {
+// Com `input` ({ value, suffix }): pede um texto e devolve o digitado (ou null se cancelou).
+$('ask-input').addEventListener('keydown', (e) => {
+  // Enter confirma (sem isto o form usaria o 1º botão, que é Cancelar).
+  if (e.key === 'Enter') { e.preventDefault(); askDialog.close('ok'); }
+});
+function ask({ title, message = '', ok, icon: ico = 'trash-2', danger = true, input = null }) {
   $('ask-title').textContent = title;
+  $('ask-field').hidden = !input;
+  if (input) {
+    $('ask-input').value = input.value || '';
+    $('ask-suffix').textContent = input.suffix || '';
+  }
   $('ask-msg').textContent = message;
   $('ask-ico').innerHTML = icon(ico);
   $('ask-ok').textContent = ok;
   $('ask-ok').className = danger ? 'btn danger' : 'btn primary';
+  askDialog.classList.toggle('safe', !danger);
   askDialog.returnValue = '';
   askDialog.showModal();
+  if (input) { const el = $('ask-input'); el.focus(); el.select(); }
   return new Promise((resolve) => {
-    askDialog.addEventListener('close', () => resolve(askDialog.returnValue === 'ok'), { once: true });
+    askDialog.addEventListener('close', () => {
+      const yes = askDialog.returnValue === 'ok';
+      resolve(input ? (yes ? $('ask-input').value : null) : yes);
+    }, { once: true });
   });
 }
 const askStopRecording = () => ask({

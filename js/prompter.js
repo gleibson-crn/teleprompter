@@ -53,6 +53,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   // { h: arquivo horizontal, v: vertical (quando gerado) } — cada um { path, width, height, fpsReal, encoder… }
   let recNative = null;
   let curScriptId = null; // roteiro aberto (a gravação pendente volta nele)
+  let curTitle = '';
   let recNativeShared = false;
   let recVoice = 't'; // APK: 't' voz tratada | 'o' original (horizontal)
   let wakeLock = null;
@@ -994,14 +995,38 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
 
   // Com dois formatos, salvar/compartilhar um não fecha a tela (falta o outro).
   const dualPending = () => !$('rec-formats').hidden;
+
+  /** Nome válido no Windows/Android, sem a extensão (o app sempre põe a certa). */
+  function cleanName(raw, ext) {
+    return String(raw || '')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+      .replace(new RegExp(`\\.(${ext}|mp4|webm|mov|m4a)$`, 'i'), '')
+      .replace(/\s+/g, ' ').trim().replace(/^[.\s]+|[.\s]+$/g, '')
+      .slice(0, 100);
+  }
+
+  /** Pergunta o nome antes de salvar (vem o título do roteiro). null = cancelou. */
+  async function askFileName(ext) {
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+    const suffix = dualPending() ? (recSel === 'v' ? ' vertical' : ' horizontal') : '';
+    const fallback = `teleprompter-${stamp}`;
+    const typed = await ask({
+      title: 'Nome do vídeo', ok: 'Salvar', icon: 'download', danger: false,
+      input: { value: (cleanName(curTitle, ext) || fallback) + suffix, suffix: '.' + ext },
+    });
+    if (typed === null) return null;
+    return (cleanName(typed, ext) || fallback + suffix.replace(' ', '-')) + '.' + ext;
+  }
+
   async function saveRecording() {
     if (recNative) {
-      const d = new Date();
-      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+      const name = await askFileName('mp4');
+      if (!name || !recNative) return;
       try {
-        const suffix = dualPending() ? (recSel === 'v' ? '-vertical' : '-horizontal') : '';
         const dir = getSettings().saveDir;
-        const r = await NativeCam.saveToGallery({ path: curNative().path, name: `teleprompter-${stamp}${suffix}.mp4`, ...(dir?.uri && { folder: dir.uri }) });
+        const r = await NativeCam.saveToGallery({ path: curNative().path, name, ...(dir?.uri && { folder: dir.uri }) });
         const where = r?.custom ? `na pasta ${r.folder}` : 'na galeria (Movies/Teleprompter)';
         const what = dualPending() ? (recSel === 'v' ? 'Vertical' : 'Horizontal') : 'Vídeo';
         if (r?.folderFailed) toast(`Sem acesso à pasta ${dir.name}: ${what.toLowerCase()} salvo na galeria (Movies/Teleprompter). Escolha a pasta de novo nas configurações.`, { sticky: true });
@@ -1013,9 +1038,11 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
       return;
     }
     const file = recFile();
+    const name = await askFileName(file.name.split('.').pop());
+    if (!name) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(file);
-    a.download = file.name;
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     if (dualPending()) {
@@ -1044,6 +1071,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   async function open(script, { camera = false } = {}) {
     active = true;
     curScriptId = script.id || null;
+    curTitle = script.title || '';
     cameraMode = camera;
     view.classList.toggle('camera', camera);
     btnRec.hidden = !camera;

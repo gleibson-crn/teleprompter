@@ -249,6 +249,11 @@
       <span id="ask-ico" class="dialog-ico" aria-hidden="true"></span>
       <h2 id="ask-title"></h2>
       <p id="ask-msg"></p>
+      <label id="ask-field" class="ask-field" hidden>
+        <span class="sr-only" id="ask-field-label">Nome</span>
+        <input id="ask-input" type="text" autocomplete="off" spellcheck="false" aria-labelledby="ask-field-label">
+        <span id="ask-suffix"></span>
+      </label>
       <div class="dialog-actions">
         <button class="btn" value="cancel">Cancelar</button>
         <button id="ask-ok" class="btn danger" value="ok"></button>
