@@ -48,6 +48,8 @@ button, input, textarea { font: inherit; color: inherit; }
   position: sticky; top: 0; z-index: 2;
 }
 .topbar h1 { font-size: 20px; margin: 0 0 0 6px; flex: 1; }
+/* Versão instalada ao lado do nome (APK: tag do release; PWA: pacote web). */
+.app-ver { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 4px; letter-spacing: .02em; white-space: nowrap; }
 .actions { display: flex; gap: 6px; align-items: center; }
 .actions.wide { justify-content: flex-end; flex-wrap: wrap; }
 

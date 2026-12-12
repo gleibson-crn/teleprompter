@@ -388,6 +388,25 @@ async function checkUpdate() {
   } catch { /* sem internet: tenta na próxima abertura */ }
 }
 
+// ---------- Versão no topo ----------
+// APK: versionName = tag do release (v1.0.18; build de teste = 1.0.N-main). PWA: versão do cache do service worker.
+async function showVersion() {
+  let v = '';
+  try {
+    if (isNative) v = (await NativeCam.appVersion()).name || '';
+    else if (window.caches) {
+      const n = (await caches.keys()).map((k) => /^teleprompter-v(\d+)$/.exec(k)?.[1]).filter(Boolean).map(Number);
+      if (n.length) v = `web v${Math.max(...n)}`;
+    }
+  } catch { /* sem versão: não mostra */ }
+  if (!v) return;
+  $('app-ver').textContent = /^\d/.test(v) ? 'v' + v : v;
+  $('app-ver').hidden = false;
+}
+showVersion();
+// PWA: o cache nasce depois da 1ª instalação do service worker.
+if (!isNative) navigator.serviceWorker?.ready.then(() => setTimeout(showVersion, 1500)).catch(() => {});
+
 if (isNative) {
   checkUpdate();
   document.addEventListener('visibilitychange', () => {
