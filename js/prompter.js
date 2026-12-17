@@ -615,35 +615,25 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     toast('Gravação pausada. Arraste o texto para voltar e toque no botão de gravar para continuar.');
   }
 
-  /** Continua depois de uma contagem curta (dá tempo de se posicionar). */
-  function resumeRec() {
-    if (!recPaused || countdownTimer || switching) return;
-    const go = async () => {
-      try {
-        if (isNative) await capture.recResume();
-        else recorder.resume();
-      } catch (e) {
-        toast('Não foi possível continuar: ' + (e?.message || e));
-        return;
-      }
-      recVertical?.resume?.();
-      recPausedMs += Date.now() - recPauseAt;
-      recPaused = false;
-      renderRecPause();
-      if (pos < maxPos) start();
-    };
-    const secs = Math.min(3, getSettings().countdown);
-    if (secs <= 0) { go(); return; }
-    let n = secs;
-    countdownEl.textContent = n;
-    countdownEl.hidden = false;
-    countdownTimer = setInterval(() => {
-      n--;
-      if (n > 0) { countdownEl.textContent = n; return; }
-      cancelCountdown();
-      go();
-    }, 1000);
-    renderState();
+  /** Continua NA HORA, do ponto exato em que pausou (sem contagem: pedido do dono, 17/12). */
+  let resuming = false;
+  async function resumeRec() {
+    if (!recPaused || countdownTimer || switching || resuming) return;
+    resuming = true; // toque duplo / disparador repetido não chama o nativo duas vezes
+    try {
+      if (isNative) await capture.recResume();
+      else recorder.resume();
+    } catch (e) {
+      toast('Não foi possível continuar: ' + (e?.message || e));
+      return;
+    } finally {
+      resuming = false;
+    }
+    recVertical?.resume?.();
+    recPausedMs += Date.now() - recPauseAt;
+    recPaused = false;
+    renderRecPause();
+    if (pos < maxPos) start();
   }
 
   function stopRecording() {
