@@ -59,6 +59,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   let wakeLock = null;
   let meterTimer = 0;
   let restarting = false;
+  let camOk = false; // câmera aberta e funcionando (mostra o botão de trocar)
 
   const capture = isNative ? createNativeCapture({
     video, getSettings, setSetting, toast, ask,
@@ -309,6 +310,8 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   // ---------- Câmera ----------
   async function startCamera() {
     const ok = await capture.start();
+    camOk = ok;
+    renderCamBtn();
     setSheetTabs(ok);
     $('meter').hidden = !ok || isNative; // no APK o áudio ainda não passa pela página
     clearInterval(meterTimer);
@@ -337,6 +340,8 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   function stopCamera() {
     clearInterval(meterTimer);
     capture.stop();
+    camOk = false;
+    renderCamBtn();
     $('meter').hidden = true;
     setSheetTabs(false);
     $('reframe-status').hidden = true;
@@ -498,7 +503,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
       nativeRec = true;
       capture.recStart()
         .then((r) => { if (!r?.audio) toast('Gravando sem som (microfone sem permissão).'); })
-        .catch((e) => { nativeRec = false; resetRecUi(); toast('Não foi possível gravar: ' + (e?.message || e)); });
+        .catch((e) => { nativeRec = false; resetRecUi(); renderCamBtn(); toast('Não foi possível gravar: ' + (e?.message || e)); });
       showRecUi();
       return;
     }
@@ -552,8 +557,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     btnRecPause.setAttribute('aria-label', recPaused ? 'Continuar gravação' : 'Pausar gravação');
     btnRecPause.classList.toggle('rec', recPaused);
     $('rec-badge').classList.toggle('paused', recPaused);
-    // Trocar frontal/traseira: só no app e com a gravação pausada (a troca não entra no vídeo).
-    btnRecCam.hidden = !(recPaused && capture.switchCamera);
+    renderCamBtn();
     renderRecTime();
   }
 
@@ -565,14 +569,31 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     btnRec.innerHTML = icon('video');
     btnRec.setAttribute('aria-label', 'Gravar');
     btnRecPause.hidden = true;
-    btnRecCam.hidden = true;
     btnToggle.hidden = cameraMode; // modo câmera: só gravar / pausar / parar
     recPaused = false;
+    // Parou: o nativo ainda fecha o arquivo; o botão volta quando a gravação de fato termina.
+    btnRecCam.hidden = true;
   }
 
-  /** Gravação pausada: troca frontal ⇄ traseira e continua no MESMO arquivo. */
+  /**
+   * Trocar frontal/traseira (botão ao lado do X): com a câmera aberta e sem gravar, em qualquer versão;
+   * gravando, só no app e com a gravação PAUSADA (a troca não entra no vídeo). Gravando de verdade: some.
+   */
+  function renderCamBtn() {
+    // Com a tela do vídeo aberta, não: a voz tratada e o vertical ainda podem estar sendo gerados.
+    const can = cameraMode && camOk && $('rec-result').hidden && (isRecording() ? recPaused && !!capture.switchCamera : true);
+    btnRecCam.hidden = !can;
+  }
+
   async function switchCam() {
-    if (!recPaused || switching || !capture.switchCamera) return;
+    if (switching || countdownTimer || restarting) return;
+    if (!isRecording()) {
+      const next = getSettings().facing === 'environment' ? 'user' : 'environment';
+      setSetting('facing', next); // applySettings reabre a câmera com a outra lente
+      toast(next === 'environment' ? 'Câmera traseira.' : 'Câmera frontal.');
+      return;
+    }
+    if (!recPaused || !capture.switchCamera) return;
     switching = true;
     btnRecCam.disabled = true;
     btnRecPause.disabled = true;
@@ -641,7 +662,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     resetRecUi();
     if (isNative) {
       if (!nativeRec) return;
-      capture.recStop().then(nativeFinished).catch((e) => { nativeRec = false; toast('A gravação falhou: ' + (e?.message || e)); });
+      capture.recStop().then(nativeFinished).catch((e) => { nativeRec = false; renderCamBtn(); toast('A gravação falhou: ' + (e?.message || e)); });
       return;
     }
     if (recorder?.state !== 'inactive') recorder?.stop();
@@ -651,6 +672,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   function nativeFinished(r) {
     nativeRec = false;
     resetRecUi();
+    renderCamBtn();
     pause();
     if (!active) { if (r?.path) NativeCam.deleteFile({ path: r.path }).catch(() => {}); return; }
     if (!r?.ok) { toast('A gravação falhou.'); return; }
@@ -675,6 +697,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     $('rec-details').hidden = false;
     $('btn-rec-share').hidden = false;
     $('rec-result').hidden = false;
+    renderCamBtn();
     savePending();
     postNative(mine);
   }
@@ -715,6 +738,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     $('rec-details').hidden = true;
     $('rec-voice').hidden = true;
     $('rec-result').hidden = true;
+    renderCamBtn();
   }
 
   /** Depois da gravação, um de cada vez (dois Transformers juntos pesam no aparelho): voz → vertical. */
@@ -869,6 +893,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
   }
 
   function showRecording() {
+    renderCamBtn(); // navegador: gravação encerrada, pode trocar de novo
     const type = recorder.mimeType || recChunks[0]?.type || 'video/webm';
     recBlobs = { h: new Blob(recChunks, { type }) };
     recChunks = [];
@@ -882,6 +907,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     const file = recFile();
     $('btn-rec-share').hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
     $('rec-result').hidden = false;
+    renderCamBtn();
     if (dual) makeVertical(path, type);
     // Algo pedido durante a gravação (ex.: trocar microfone) fica para agora.
     else if (cameraMode && capture.needsRestart()) restartCamera();
@@ -981,6 +1007,7 @@ export function createPrompter({ getSettings, setSetting, toast, ask }) {
     recBlobs = {};
     recSel = 'h';
     $('rec-result').hidden = true;
+    renderCamBtn();
   }
 
   // Com dois formatos, salvar/compartilhar um não fecha a tela (falta o outro).
